@@ -1292,6 +1292,15 @@ static void snake_tick(void) {
 static char editor_path[80] = "/notes.txt";
 static char editor_title[40] = "TEXT EDITOR";
 
+#define ALIAS_N 8
+static char alias_name[ALIAS_N][32];
+static char alias_cmd[ALIAS_N][TERM_CMD];
+static int alias_count = 0;
+#define ENV_N 8
+static char env_name[ENV_N][32];
+static char env_val[ENV_N][96];
+static int env_count = 0;
+
 static int hh = 0, mm = 0, ss = 0, last_clock = -1;
 
 #define CUR_W 11
@@ -2099,11 +2108,58 @@ static void term_host(const char *req, int show) {
     }
 }
 
+static void expand_vars(char *dst, const char *src) {
+    int i = 0, j = 0, k;
+    while (src[i] && j < TERM_CMD - 2) {
+        if (src[i] == '$') {
+            char name[32];
+            int n = 0;
+            i++;
+            while (src[i] && (src[i] >= 'A' && src[i] <= 'Z' ||
+                              src[i] >= 'a' && src[i] <= 'z' ||
+                              src[i] >= '0' && src[i] <= '9' || src[i] == '_') && n < 31)
+                name[n++] = src[i++];
+            name[n] = 0;
+            for (k = 0; k < env_count; k++) {
+                if (term_streq(env_name[k], name)) {
+                    int m;
+                    for (m = 0; env_val[k][m] && j < TERM_CMD - 2; m++) dst[j++] = env_val[k][m];
+                    break;
+                }
+            }
+            if (k == env_count && n) { dst[j++] = '$'; for (k = 0; k < n && j < TERM_CMD - 2; k++) dst[j++] = name[k]; }
+            continue;
+        }
+        dst[j++] = src[i++];
+    }
+    dst[j] = 0;
+}
+
+static void expand_alias(char *cmd) {
+    char name[32], rest[TERM_CMD], out[TERM_CMD];
+    int i = 0, n = 0, k;
+    while (cmd[i] && cmd[i] != ' ' && n < 31) name[n++] = cmd[i++];
+    name[n] = 0;
+    cstr_copy(rest, cmd + i, sizeof(rest));
+    for (k = 0; k < alias_count; k++) {
+        if (!term_streq(alias_name[k], name)) continue;
+        cstr_copy(out, alias_cmd[k], sizeof(out));
+        if (rest[0]) {
+            term_catn(out, out, " ", sizeof(out));
+            term_catn(out, out, rest, sizeof(out));
+        }
+        cstr_copy(cmd, out, TERM_CMD);
+        return;
+    }
+}
+
 static void term_exec(void) {
     char cmd[TERM_CMD], buf[4096], rep[4096], path[100], *argv[6];
     int argc = 0, i;
     char *p;
     cstr_copy(cmd, term_cmd, sizeof(cmd));
+    expand_vars(cmd, cmd);
+    expand_alias(cmd);
     term_scroll = 0;
     term_cat(buf, "> ", cmd);
     term_print(buf);
@@ -2133,6 +2189,8 @@ static void term_exec(void) {
         term_print("  pipinstalllocal NAME / installbin HOST [DIR] / sudo CMD");
         term_print("NET: ping HOST / dns HOST / ipconfig / netstat / wget URL");
         term_print("  cache clear / cache list / bookmark [URL]");
+        term_print("SCRIPT: alias NAME CMD / unalias / set NAME VALUE / unset / env");
+        term_print("  source FILE / sleep N / repeat N COMMAND");
         term_print("PERMS: chmod OCTAL FILE / chown USER FILE");
         term_print("PKG: apt hold/unhold/depends/download/cache, pip freeze");
         term_print("  ps kill ID resume ID which beep play stop history");
@@ -2140,7 +2198,7 @@ static void term_exec(void) {
     } else if (term_streq(argv[0], "clear")) {
         term_head = 0; term_count = 0;
     } else if (term_streq(argv[0], "ver")) {
-        term_print("TINY OS gen0.7  /  TINY SHELL 1.3");
+        term_print("TINY OS gen0.8  /  TINY SHELL 1.3");
     } else if (term_streq(argv[0], "date")) {
         buf[0] = (char)('0' + dd_day / 10);
         buf[1] = (char)('0' + dd_day % 10);
@@ -2167,7 +2225,7 @@ static void term_exec(void) {
         term_catn(buf, buf, " SEC", sizeof(buf));
         term_print(buf);
     } else if (term_streq(argv[0], "uname")) {
-        term_print("TINY OS gen0.7 i386 / 32-BIT KERNEL / IDT / TASKS");
+        term_print("TINY OS gen0.8 i386 / 32-BIT KERNEL / IDT / TASKS");
     } else if (term_streq(argv[0], "history")) {
         for (i = 0; i < term_hist_count; i++) {
             char nb[8];
@@ -2351,6 +2409,97 @@ static void term_exec(void) {
             if (argc < 2) { term_print("usage: wget URL"); }
             else { cstr_copy(buf, "WGET ", sizeof(buf)); for (i = 1; i < argc; i++) { term_catn(buf, buf, " ", sizeof(buf)); term_catn(buf, buf, argv[i], sizeof(buf)); } term_host(buf, 1); }
         } else term_host(verb, 1);
+    } else if (term_streq(argv[0], "alias")) {
+        if (argc == 1) {
+            for (i = 0; i < alias_count; i++) {
+                cstr_copy(buf, alias_name[i], sizeof(buf));
+                term_catn(buf, buf, " = ", sizeof(buf));
+                term_catn(buf, buf, alias_cmd[i], sizeof(buf));
+                term_print(buf);
+            }
+            if (!alias_count) term_print("No aliases.");
+        } else {
+            int slot, j;
+            for (slot = 0; slot < alias_count; slot++)
+                if (term_streq(alias_name[slot], argv[1])) break;
+            if (slot >= alias_count && alias_count < ALIAS_N) slot = alias_count++;
+            cstr_copy(alias_name[slot], argv[1], 32);
+            alias_cmd[slot][0] = 0;
+            for (j = 2; j < argc; j++) {
+                if (j > 2) term_catn(alias_cmd[slot], alias_cmd[slot], " ", TERM_CMD);
+                term_catn(alias_cmd[slot], alias_cmd[slot], argv[j], TERM_CMD);
+            }
+            term_print("Alias set.");
+        }
+    } else if (term_streq(argv[0], "unalias")) {
+        if (argc < 2) term_print("usage: unalias NAME");
+        else {
+            for (i = 0; i < alias_count; i++)
+                if (term_streq(alias_name[i], argv[1])) {
+                    int k;
+                    for (k = i; k < alias_count - 1; k++) {
+                        cstr_copy(alias_name[k], alias_name[k + 1], 32);
+                        cstr_copy(alias_cmd[k], alias_cmd[k + 1], TERM_CMD);
+                    }
+                    alias_count--;
+                    break;
+                }
+        }
+    } else if (term_streq(argv[0], "set") || term_streq(argv[0], "unset") || term_streq(argv[0], "env")) {
+        if (term_streq(argv[0], "env")) {
+            for (i = 0; i < env_count; i++) {
+                cstr_copy(buf, env_name[i], sizeof(buf));
+                term_catn(buf, buf, "=", sizeof(buf));
+                term_catn(buf, buf, env_val[i], sizeof(buf));
+                term_print(buf);
+            }
+        } else if (term_streq(argv[0], "unset")) {
+            if (argc < 2) term_print("usage: unset NAME");
+            else for (i = 0; i < env_count; i++) if (term_streq(env_name[i], argv[1])) { env_name[i][0] = 0; }
+        } else {
+            if (argc < 3) term_print("usage: set NAME VALUE");
+            else {
+                int k;
+                for (k = 0; k < env_count; k++) if (term_streq(env_name[k], argv[1])) break;
+                if (k >= env_count && env_count < ENV_N) { k = env_count++; }
+                cstr_copy(env_name[k], argv[1], 32);
+                cstr_copy(env_val[k], argv[2], 96);
+            }
+        }
+    } else if (term_streq(argv[0], "sleep")) {
+        u32 ms = argc > 1 ? (u32)(argv[1][0] - '0') * 1000u : 1000u;
+        if (ms) pit_delay(ms);
+    } else if (term_streq(argv[0], "repeat")) {
+        int times = argc > 1 ? argv[1][0] - '0' : 1;
+        if (times > 0 && times < 10 && argc > 2) {
+            char sub[TERM_CMD];
+            cstr_copy(sub, argv[2], sizeof(sub));
+            for (i = 3; i < argc; i++) { term_catn(sub, sub, " ", sizeof(sub)); term_catn(sub, sub, argv[i], sizeof(sub)); }
+            for (i = 0; i < times; i++) { cstr_copy(term_cmd, sub, sizeof(term_cmd)); term_exec(); }
+        } else term_print("usage: repeat N COMMAND");
+    } else if (term_streq(argv[0], "source")) {
+        if (argc < 2) term_print("usage: source FILE");
+        else {
+            term_path(path, argv[1]);
+            cstr_copy(buf, "FSCAT ", sizeof(buf));
+            term_catn(buf, buf, path, sizeof(buf));
+            if (term_request(buf, rep, sizeof(rep))) {
+                char *p = rep;
+                while (*p) {
+                    char *e = p;
+                    while (*e && *e != '\n') e++;
+                    char save = *e;
+                    *e = 0;
+                    if (*p && *p != '#' && *p != ' ') {
+                        cstr_copy(term_cmd, p, sizeof(term_cmd));
+                        term_exec();
+                    }
+                    *e = save;
+                    if (!save) break;
+                    p = e + 1;
+                }
+            } else term_print("OFFLINE: start QEMU with ./run.sh");
+        }
     } else if (term_streq(argv[0], "chmod") || term_streq(argv[0], "chown")) {
         if (argc < 3) { term_print("usage: chmod OCTAL FILE / chown USER FILE"); }
         else {
@@ -2819,7 +2968,7 @@ static void window_content(Win *w) {
         num_str(buf_tmp, (u32)snake_score);
         draw_text(w->x + w->w - 96, sy, buf_tmp, RGB(255, 215, 130));
     } else {
-        draw_text(w->x + 10, sy, "TINY OS gen0.7", RGB(120, 150, 185));
+        draw_text(w->x + 10, sy, "TINY OS gen0.8", RGB(120, 150, 185));
         draw_text(w->x + w->w - 132, sy, theme_name[wall], RGB(160, 190, 225));
         draw_text(w->x + w->w - 70, sy, "READY", RGB(120, 200, 150));
     }
@@ -2902,7 +3051,7 @@ static void draw_all(void) {
     }
 
     draw_text2((int)screen_w / 2 - 82, 46, "TINY OS", RGB(175, 220, 255));
-    draw_text((int)screen_w / 2 - 116, 68, "GRAPHICAL OS FOR QEMU  -  gen0.7", RGB(120, 160, 210));
+    draw_text((int)screen_w / 2 - 116, 68, "GRAPHICAL OS FOR QEMU  -  gen0.8", RGB(120, 160, 210));
     rect((int)screen_w / 2 - 130, 82, 260, 2, RGB(70, 130, 200));
 
     rect(0, (int)screen_h - 40, (int)screen_w, 40, RGB(24, 27, 34));
@@ -2944,7 +3093,7 @@ static void draw_all(void) {
             draw_text(x + 17, y + 6, menu_names[i], RGB(205, 215, 232));
         }
         rect(MENU_X + 6, my0 + MENU_H - 20, MENU_W - 12, 1, RGB(70, 82, 104));
-        draw_text(MENU_X + 8, my0 + MENU_H - 16, "TINY OS gen0.7", RGB(130, 160, 200));
+        draw_text(MENU_X + 8, my0 + MENU_H - 16, "TINY OS gen0.8", RGB(130, 160, 200));
         draw_text(MENU_X + MENU_W - 88, my0 + MENU_H - 16, theme_name[wall], RGB(180, 205, 235));
     }
 }
@@ -3894,7 +4043,7 @@ void kernel_main(void) {
     serial_init();
     pit_prev2 = pit_read();
     cpu_detect();
-    klog_add("BOOT: TINY OS gen0.7");
+    klog_add("BOOT: TINY OS gen0.8");
     klog_add("IDT: 32 EXCEPTION VECTORS");
     klog_add("PIT: 1193182 Hz TIMEBASE");
     klog_add("VESA: LINEAR FRAMEBUFFER");

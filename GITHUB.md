@@ -7,7 +7,7 @@
 ## 1. Описание репозитория (About / Repository description)
 
 ```
-Графическая ОС с нуля: 16-битный загрузчик + 32-битное ядро, VESA 1024x768, окна, мышь, интернет-браузер с закладками и историей, планировщик задач, текстовый редактор, игра SNAKE и терминал с RPM-пакетами, pip, git, архивами и сетевыми утилитами. Загружается в QEMU.
+Графическая ОС с нуля: 16-битный загрузчик + 32-битное ядро, VESA 1024x768, окна, мышь, браузер с закладками и историей, планировщик задач, редактор, SNAKE и терминал со скриптингом, RPM-пакетами, pip, git и архивами. Загружается в QEMU.
 ```
 
 Короткий вариант (до 100 символов):
@@ -69,6 +69,10 @@ gen0.5:
   zero the kernel BSS and make the ISO copy overlap-safe
 - Enlarge the taskbar to eight windows and fix the window/menu hover IDs
 
+gen0.8:
+- Add shell aliases, environment variables with $VAR expansion
+- Add source FILE, sleep and repeat N COMMAND to the terminal
+
 gen0.7:
 - Add chmod/chown and show file mode/owner in ls
 - Add apt hold/unhold/depends/download/cache and pip freeze
@@ -104,25 +108,23 @@ Add bootable ISO, internet browser and lag-free mouse rendering
 ## 4. Release notes (для Releases)
 
 ~~~markdown
-## TINY OS gen0.7
+## TINY OS gen0.8
 
 Графическая ОС, которую можно загрузить в QEMU.
-Образ диска занимает 73 728 байт, ISO — 473 088 байт.
+Образ диска занимает 76 800 байт, ISO — 479 232 байт.
 
 ### Что нового
-- **Права доступа**: `chmod OCTAL FILE`, `chown USER FILE`; `ls` показывает
-  режим и владельца файла.
-- **Менеджер пакетов**: `apt hold/unhold`, `apt depends NAME`,
-  `apt download NAME` (только скачать RPM), `apt cache`, `pip freeze`.
-- **Браузер**: `Ctrl+H` открывает страницу истории посещений, `Ctrl+F`
-  ищет текст на загруженной странице и прокручивает к найденной строке.
-- Сохранены все возможности gen0.6: архивы, закладки, кэш страниц,
-  ping/dns/ipconfig/netstat/wget, задачи, SNAKE, редактор, IDT/panic,
-  настоящие RPM-пакеты и pip.
+- **Скриптинг оболочки**: `alias NAME CMD`, `unalias`, `set NAME VALUE`,
+  `unset`, `env`, подстановка `$VAR` в командах, `source FILE` для
+  выполнения файла команд, `sleep N` и `repeat N COMMAND`.
+- Сохранены все возможности gen0.7: права доступа, apt hold/depends/
+  download/cache, pip freeze, история и поиск в браузере.
+- Сохранены задачи, SNAKE, звук, редактор, IDT/panic, архивы, закладки,
+  сетевые команды, настоящие RPM-пакеты и pip.
 
 ### Файлы
-- `os.img` — загрузочный raw-образ диска (73 728 байт)
-- `tinyos.iso` — загрузочный ISO (El Torito, no emulation, 473 088 байт)
+- `os.img` — загрузочный raw-образ диска (76 800 байт)
+- `tinyos.iso` — загрузочный ISO (El Torito, no emulation, 479 232 байт)
 - `run.sh` — запуск с интернетом (поднимает `nethelper.py`)
 
 ### Запуск
@@ -255,7 +257,7 @@ git push -u origin main
 ### Шаг 8. Создайте Release и приложите образы
 
 1. Нажмите **Releases → Create a new release**.
-2. Tag: `gen0.7`, Title: `TINY OS gen0.7`.
+2. Tag: `gen0.8`, Title: `TINY OS gen0.8`.
 3. В поле описания вставьте release notes из раздела 4.
 4. Перетащите вниз в блок **Attach binaries**: `tinyos.iso`, `os.img`, `screenshot.png`.
 5. Нажмите **Publish release**.
